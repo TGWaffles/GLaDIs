@@ -34,6 +34,20 @@ func (m *MessageComponentWrapper) UnmarshalJSON(data []byte) error {
 		component = &SelectMenu{}
 	case component_type.TextInput:
 		component = &TextInput{}
+	case component_type.Section:
+		component = &Section{}
+	case component_type.TextDisplay:
+		component = &TextDisplay{}
+	case component_type.Thumbnail:
+		component = &Thumbnail{}
+	case component_type.MediaGallery:
+		component = &MediaGallery{}
+	case component_type.File:
+		component = &File{}
+	case component_type.Separator:
+		component = &Separator{}
+	case component_type.Container:
+		component = &Container{}
 	case 0:
 		return fmt.Errorf("component type is required")
 	default:
