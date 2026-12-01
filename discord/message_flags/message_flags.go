@@ -14,6 +14,7 @@ const (
 	FailedToMentionSomeRolesInThread MessageFlags = 1 << 8
 	SupressNotification              MessageFlags = 1 << 12
 	IsVoiceMessage                   MessageFlags = 1 << 13
+	IsComponentsV2                   MessageFlags = 1 << 15
 )
 
 func (flags MessageFlags) HasFlag(flag MessageFlags) bool {

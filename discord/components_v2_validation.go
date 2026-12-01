@@ -14,11 +14,16 @@ type v2ComponentValidation struct {
 	count      int
 	textLength int
 	ids        map[uint32]bool
+	customIDs  map[string]bool
 }
 
 func verifyV2Component(component MessageComponent) error {
-	validation := v2ComponentValidation{ids: make(map[uint32]bool)}
+	validation := newV2ComponentValidation()
 	return validation.verify(component)
+}
+
+func newV2ComponentValidation() *v2ComponentValidation {
+	return &v2ComponentValidation{ids: make(map[uint32]bool), customIDs: make(map[string]bool)}
 }
 
 func isNilComponent(component MessageComponent) bool {
@@ -108,6 +113,18 @@ func (v *v2ComponentValidation) verify(component MessageComponent) error {
 		if err := v.children(c.Components, component_type.Button, component_type.StringSelect, component_type.UserSelect, component_type.RoleSelect, component_type.MentionableSelect, component_type.ChannelSelect); err != nil {
 			return fmt.Errorf("action row: %w", err)
 		}
+	case *Button:
+		if err := c.Verify(); err != nil {
+			return err
+		}
+		if c.CustomId != nil {
+			return v.customID(*c.CustomId)
+		}
+	case *SelectMenu:
+		if err := c.Verify(); err != nil {
+			return err
+		}
+		return v.customID(c.CustomId)
 	default:
 		return component.Verify()
 	}
@@ -162,4 +179,25 @@ func verifyMedia(media UnfurledMediaItem, description *string, attachmentOnly bo
 		return fmt.Errorf("media URL must use http(s):// or attachment://")
 	}
 	return nil
+}
+
+func (v *v2ComponentValidation) customID(id string) error {
+	if componentTextLength(id) < 1 || componentTextLength(id) > 100 {
+		return fmt.Errorf("custom_id must contain 1–100 characters")
+	}
+	if v.customIDs[id] {
+		return fmt.Errorf("duplicate custom_id %q", id)
+	}
+	v.customIDs[id] = true
+	return nil
+}
+
+// VerifyComponentsV2Message shares counters across top-level components so two
+// individually valid containers cannot exceed Discord's per-message limits.
+func VerifyComponentsV2Message(content *string, embeds []Embed, components []MessageComponent) error {
+	if content != nil && *content != "" || len(embeds) > 0 {
+		return fmt.Errorf("Components V2 messages cannot include content or embeds")
+	}
+	v := newV2ComponentValidation()
+	return v.children(components, component_type.ActionRow, component_type.Section, component_type.TextDisplay, component_type.MediaGallery, component_type.File, component_type.Separator, component_type.Container)
 }

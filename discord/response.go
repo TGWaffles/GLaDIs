@@ -55,6 +55,7 @@ func (data *MessageCallbackData) SetDiscordAttachments(attachments []Attachment)
 }
 
 type ResponseEditData struct {
+	Flags              *int                `json:"flags,omitempty"`
 	Content            *string             `json:"content,omitempty"`
 	Embeds             []Embed             `json:"embeds,omitempty"`
 	AllowedMentions    *AllowedMentions    `json:"allowed_mentions"`
@@ -72,6 +73,9 @@ func (data *ResponseEditData) SetDiscordAttachments(attachments []Attachment) {
 }
 
 func (data *ResponseEditData) Verify() error {
+	if isComponentsV2(data.Flags) {
+		return VerifyComponentsV2Message(data.Content, data.Embeds, data.Components)
+	}
 	if data.Content != nil && len(*data.Content) > 2000 {
 		return fmt.Errorf("content cannot be longer than 2000 characters (you have %d)", len(*data.Content))
 	}

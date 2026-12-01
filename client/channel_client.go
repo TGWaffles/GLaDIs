@@ -27,7 +27,7 @@ type SendMessageData struct {
 	Components       []discord.MessageComponent `json:"components,omitempty"`
 	StickerIds       []discord.Snowflake        `json:"sticker_ids,omitempty"`
 	Attachments      []discord.Attachment       `json:"attachments,omitempty"`
-	// Only supports "SUPPRESS_EMBEDS" (1<<2) and "SUPPRESS_NOTIFICATIONS" (1<<12)
+	// Supports SUPPRESS_EMBEDS, SUPPRESS_NOTIFICATIONS, and IS_COMPONENTS_V2.
 	Flags *int `json:"flags,omitempty"`
 }
 
