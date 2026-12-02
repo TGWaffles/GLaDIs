@@ -13,6 +13,11 @@ type responseEditJSON ResponseEditData
 type webhookRequestJSON WebhookRequest
 type interactionResponseJSON InteractionResponse
 
+type retainedMessageCallbackPayload struct {
+	messageCallbackJSON
+	Attachments []Attachment `json:"attachments"`
+}
+
 type v2ResponseEditPayload struct {
 	responseEditJSON
 	Content         json.RawMessage     `json:"content"`
@@ -27,6 +32,13 @@ func isComponentsV2(flags *int) bool {
 }
 
 func (data MessageCallbackData) MarshalJSON() ([]byte, error) {
+	if data.RetainedAttachments != nil {
+		attachments, err := prepareAttachments(data.Attachments, data.RetainedAttachments)
+		if err != nil {
+			return nil, err
+		}
+		data.DiscordAttachments = attachments
+	}
 	if isComponentsV2(data.Flags) {
 		if err := VerifyComponentsV2Message(data.Content, data.Embeds, data.Components); err != nil {
 			return nil, err
@@ -34,10 +46,20 @@ func (data MessageCallbackData) MarshalJSON() ([]byte, error) {
 		data.Content = nil
 		data.Embeds = nil
 	}
+	if data.RetainedAttachments != nil {
+		return json.Marshal(retainedMessageCallbackPayload{messageCallbackJSON: messageCallbackJSON(data), Attachments: data.DiscordAttachments})
+	}
 	return json.Marshal(messageCallbackJSON(data))
 }
 
 func (data ResponseEditData) MarshalJSON() ([]byte, error) {
+	if data.RetainedAttachments != nil {
+		attachments, err := prepareAttachments(data.Attachments, data.RetainedAttachments)
+		if err != nil {
+			return nil, err
+		}
+		data.DiscordAttachments = attachments
+	}
 	if !isComponentsV2(data.Flags) {
 		return json.Marshal(responseEditJSON(data))
 	}
@@ -97,7 +119,7 @@ func (response InteractionResponse) MarshalJSON() ([]byte, error) {
 			// A type-7 callback edits an existing message and must clear its legacy fields too.
 			data.Data = ResponseEditData{Flags: callback.Flags, Content: callback.Content, Embeds: callback.Embeds,
 				Components: callback.Components, AllowedMentions: callback.AllowedMentions,
-				Attachments: callback.Attachments, DiscordAttachments: callback.DiscordAttachments}
+				Attachments: callback.Attachments, DiscordAttachments: callback.DiscordAttachments, RetainedAttachments: callback.RetainedAttachments}
 		}
 	}
 	return json.Marshal(data)

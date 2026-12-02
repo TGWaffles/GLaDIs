@@ -16,16 +16,17 @@ const (
 )
 
 type WebhookRequest struct {
-	Content         *string            `json:"content,omitempty"`
-	Username        string             `json:"username,omitempty"`
-	AvatarUrl       string             `json:"avatar_url,omitempty"`
-	TTS             *bool              `json:"tts,omitempty"`
-	Embeds          []Embed            `json:"embeds,omitempty"`
-	AllowedMentions *AllowedMentions   `json:"allowed_mentions,omitempty"`
-	Flags           *int               `json:"flags,omitempty"`
-	Components      []MessageComponent `json:"components,omitempty"`
-	Attachments     []Attachment       `json:"attachments,omitempty"`
-	ThreadName      string             `json:"thread_name,omitempty"`
+	Files           []MessageAttachment `json:"-"`
+	Content         *string             `json:"content,omitempty"`
+	Username        string              `json:"username,omitempty"`
+	AvatarUrl       string              `json:"avatar_url,omitempty"`
+	TTS             *bool               `json:"tts,omitempty"`
+	Embeds          []Embed             `json:"embeds,omitempty"`
+	AllowedMentions *AllowedMentions    `json:"allowed_mentions,omitempty"`
+	Flags           *int                `json:"flags,omitempty"`
+	Components      []MessageComponent  `json:"components,omitempty"`
+	Attachments     []Attachment        `json:"attachments,omitempty"`
+	ThreadName      string              `json:"thread_name,omitempty"`
 }
 
 type WebhookMessageResponse struct {
@@ -85,7 +86,7 @@ func (hook *Webhook) Send(req WebhookRequest) (returnedMessage *Message, err err
 }
 
 func (hook *Webhook) SendWithContext(ctx context.Context, req WebhookRequest) (returnedMessage *Message, err error) {
-	data, err := json.Marshal(req)
+	data, contentType, err := ConvertDataToBodyBytes(&req)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling data to JSON: %w", err)
 	}
@@ -99,12 +100,14 @@ func (hook *Webhook) SendWithContext(ctx context.Context, req WebhookRequest) (r
 		return nil, fmt.Errorf("error creating HTTP request: %w", err)
 	}
 
-	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Content-Type", contentType)
 
 	resp, err := httpClient.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("error sending HTTP request: %w", err)
 	}
+
+	defer resp.Body.Close()
 
 	if resp.StatusCode > 300 {
 		responseBody, err := io.ReadAll(resp.Body)

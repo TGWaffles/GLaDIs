@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 
@@ -24,26 +25,33 @@ type MessageResponse interface {
 	SetDiscordAttachments([]Attachment)
 }
 
-func ensureMessageAttachments(response MessageResponse) {
-	existingAttachments := response.GetMessageAttachments()
-	discordAttachments := make([]Attachment, 0, len(existingAttachments))
+type retainedAttachmentResponse interface {
+	GetRetainedAttachments() []Attachment
+}
 
-	for i, attachment := range existingAttachments {
-		discordAttachments = append(discordAttachments, attachment.ToDiscordAttachment(Snowflake(i)))
+func ensureMessageAttachments(response MessageResponse) error {
+	var retained []Attachment
+	if edit, ok := response.(retainedAttachmentResponse); ok {
+		retained = edit.GetRetainedAttachments()
 	}
-
-	response.SetDiscordAttachments(discordAttachments)
+	attachments, err := prepareAttachments(response.GetMessageAttachments(), retained)
+	if err != nil {
+		return err
+	}
+	response.SetDiscordAttachments(attachments)
+	return nil
 }
 
 type MessageCallbackData struct {
-	TTS                *bool               `json:"tts,omitempty"`
-	Content            *string             `json:"content,omitempty"`
-	Embeds             []Embed             `json:"embeds,omitempty"`
-	AllowedMentions    *AllowedMentions    `json:"allowed_mentions,omitempty"`
-	Flags              *int                `json:"flags,omitempty"`
-	Components         []MessageComponent  `json:"components,omitempty"`
-	Attachments        []MessageAttachment `json:"-"`
-	DiscordAttachments []Attachment        `json:"attachments,omitempty"`
+	TTS                 *bool               `json:"tts,omitempty"`
+	Content             *string             `json:"content,omitempty"`
+	Embeds              []Embed             `json:"embeds,omitempty"`
+	AllowedMentions     *AllowedMentions    `json:"allowed_mentions,omitempty"`
+	Flags               *int                `json:"flags,omitempty"`
+	Components          []MessageComponent  `json:"components,omitempty"`
+	Attachments         []MessageAttachment `json:"-"`
+	DiscordAttachments  []Attachment        `json:"attachments,omitempty"`
+	RetainedAttachments []Attachment        `json:"-"`
 }
 
 func (data *MessageCallbackData) GetMessageAttachments() []MessageAttachment {
@@ -62,6 +70,9 @@ type ResponseEditData struct {
 	Components         []MessageComponent  `json:"components"`
 	Attachments        []MessageAttachment `json:"-"`
 	DiscordAttachments []Attachment        `json:"attachments"`
+	// Attachments already on the message to keep by ID when uploading new files.
+	// If nil, an edit with uploads replaces all existing attachments.
+	RetainedAttachments []Attachment `json:"-"`
 }
 
 func (data *ResponseEditData) GetMessageAttachments() []MessageAttachment {
@@ -154,7 +165,9 @@ func (ir InteractionResponse) ToHttpResponse() HTTPResponse {
 	if messageResponse, ok := ir.Data.(MessageResponse); ok {
 		// It's a message response
 		if len(messageResponse.GetMessageAttachments()) > 0 {
-			ensureMessageAttachments(messageResponse)
+			if err := ensureMessageAttachments(messageResponse); err != nil {
+				return HTTPResponse{StatusCode: 500}
+			}
 			data, err := json.Marshal(ir)
 			if err != nil {
 				fmt.Println("Error marshalling interaction response:", err)
@@ -200,6 +213,9 @@ func (ir InteractionResponse) ToHttpResponse() HTTPResponse {
 }
 
 func WriteFormResponse(bodyWriter io.Writer, responseJson []byte, attachments []MessageAttachment) (contentType string, err error) {
+	if err := validateUploads(attachments); err != nil {
+		return "", err
+	}
 	writer := multipart.NewWriter(bodyWriter)
 
 	// Write the main message content first
@@ -222,7 +238,7 @@ func WriteFormResponse(bodyWriter io.Writer, responseJson []byte, attachments []
 	// Write attachments
 	for i, attachment := range attachments {
 		attachmentPartHeaders := make(map[string][]string)
-		attachmentPartHeaders["Content-Disposition"] = []string{fmt.Sprintf(`form-data; name="files[%d]"; filename="%s"`, i, attachment.GetFileName())}
+		attachmentPartHeaders["Content-Disposition"] = []string{mime.FormatMediaType("form-data", map[string]string{"name": fmt.Sprintf("files[%d]", i), "filename": attachment.GetFileName()})}
 		attachmentPartHeaders["Content-Type"] = []string{attachment.GetContentType()}
 
 		attachmentPart, err := writer.CreatePart(attachmentPartHeaders)
@@ -250,7 +266,9 @@ func ConvertDataToBodyBytes(data InteractionCallbackData) (body []byte, contentT
 	if messageResponse, ok := data.(MessageResponse); ok {
 		if len(messageResponse.GetMessageAttachments()) > 0 {
 			// If the data is a message response with attachments, we need to write it as a form
-			ensureMessageAttachments(messageResponse)
+			if err = ensureMessageAttachments(messageResponse); err != nil {
+				return nil, "", err
+			}
 			body, err = json.Marshal(data)
 			if err != nil {
 				return nil, "", fmt.Errorf("error marshalling data to body bytes: %w", err)
