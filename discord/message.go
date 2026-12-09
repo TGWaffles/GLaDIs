@@ -65,6 +65,9 @@ func (m *Message) UnmarshalJSON(data []byte) error {
 	}
 	var componentsList []json.RawMessage
 	err = json.Unmarshal(componentsListIface, &componentsList)
+	if err != nil {
+		return fmt.Errorf("decode message components: %w", err)
+	}
 	if len(componentsList) == 0 {
 		err = json.Unmarshal(data, &inner)
 		if err != nil {
@@ -74,14 +77,9 @@ func (m *Message) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	components := make([]MessageComponent, len(componentsList))
-	for i, component := range componentsList {
-		var messageComponent MessageComponentWrapper
-		err = json.Unmarshal(component, &messageComponent)
-		if err != nil {
-			return err
-		}
-		components[i] = messageComponent.component
+	components, err := decodeMessageComponents(componentsList)
+	if err != nil {
+		return err
 	}
 
 	delete(dataMap, "components")

@@ -9,6 +9,13 @@ const (
 	RoleSelect
 	MentionableSelect
 	ChannelSelect
+	Section
+	TextDisplay
+	Thumbnail
+	MediaGallery
+	File
+	Separator
+	Container ComponentType = 17
 )
 
 type ComponentType uint8

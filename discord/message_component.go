@@ -2,6 +2,7 @@ package discord
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/tgwaffles/gladis/discord/component_type"
 )
@@ -10,42 +11,82 @@ type MessageComponentWrapper struct {
 	component MessageComponent
 }
 
+type componentHeader struct {
+	Type component_type.ComponentType `json:"type"`
+}
+
 func (m MessageComponentWrapper) MarshalJSON() ([]byte, error) {
 	return json.Marshal(m.component)
 }
 
 func (m *MessageComponentWrapper) UnmarshalJSON(data []byte) error {
-	var componentMap map[string]interface{}
-	err := json.Unmarshal(data, &componentMap)
-	if err != nil {
-		return err
+	var header componentHeader
+	if err := json.Unmarshal(data, &header); err != nil {
+		return fmt.Errorf("decode component type: %w", err)
 	}
-	switch component_type.ComponentType(componentMap["type"].(float64)) {
+	var component MessageComponent
+	switch header.Type {
 	case component_type.ActionRow:
-		var actionRow ActionRow
-		err = json.Unmarshal(data, &actionRow)
-		m.component = &actionRow
-		break
+		component = &ActionRow{}
 	case component_type.Button:
-		var button Button
-		err = json.Unmarshal(data, &button)
-		m.component = &button
-		break
+		component = &Button{}
 	case component_type.StringSelect, component_type.UserSelect, component_type.RoleSelect, component_type.MentionableSelect, component_type.ChannelSelect:
-		var selectMenu SelectMenu
-		err = json.Unmarshal(data, &selectMenu)
-		m.component = &selectMenu
-		break
+		component = &SelectMenu{}
 	case component_type.TextInput:
-		var textInput TextInput
-		err = json.Unmarshal(data, &textInput)
-		m.component = &textInput
-		break
+		component = &TextInput{}
+	case component_type.Section:
+		component = &Section{}
+	case component_type.TextDisplay:
+		component = &TextDisplay{}
+	case component_type.Thumbnail:
+		component = &Thumbnail{}
+	case component_type.MediaGallery:
+		component = &MediaGallery{}
+	case component_type.File:
+		component = &File{}
+	case component_type.Separator:
+		component = &Separator{}
+	case component_type.Container:
+		component = &Container{}
+	case 0:
+		return fmt.Errorf("component type is required")
+	default:
+		m.component = &UnknownComponent{componentType: header.Type, raw: append(json.RawMessage(nil), data...)}
+		return nil
 	}
-	return err
+	if err := json.Unmarshal(data, component); err != nil {
+		return fmt.Errorf("decode component %d: %w", header.Type, err)
+	}
+	m.component = component
+	return nil
 }
 
-// MessageComponent can be made of any variables, so it's a map until we parse it into a specific component.
+// UnknownComponent lets a message decode even when Discord adds a component
+// type we don't support yet. It preserves that component's JSON
+// so callers can still read the rest of the message without losing its contents.
+type UnknownComponent struct {
+	componentType component_type.ComponentType
+	raw           json.RawMessage
+}
+
+func (c *UnknownComponent) Type() component_type.ComponentType { return c.componentType }
+func (c *UnknownComponent) MarshalJSON() ([]byte, error)       { return json.Marshal(c.raw) }
+func (c *UnknownComponent) Verify() error {
+	return fmt.Errorf("unsupported component type %d", c.componentType)
+}
+
+func decodeMessageComponents(raw []json.RawMessage) ([]MessageComponent, error) {
+	components := make([]MessageComponent, 0, len(raw))
+	for i, data := range raw {
+		var wrapper MessageComponentWrapper
+		if err := json.Unmarshal(data, &wrapper); err != nil {
+			return nil, fmt.Errorf("component %d: %w", i, err)
+		}
+		components = append(components, wrapper.component)
+	}
+	return components, nil
+}
+
 type MessageComponent interface {
 	Type() component_type.ComponentType
 	Verify() error
@@ -54,6 +95,10 @@ type MessageComponent interface {
 type ActionRow struct {
 	RowType    component_type.ComponentType `json:"type"`
 	Components []MessageComponent           `json:"components"`
+}
+
+type actionRowPayload struct {
+	Components []json.RawMessage `json:"components"`
 }
 
 func (a ActionRow) MarshalJSON() ([]byte, error) {
@@ -67,30 +112,15 @@ func (a ActionRow) MarshalJSON() ([]byte, error) {
 }
 
 func (a *ActionRow) UnmarshalJSON(data []byte) error {
-	if a.Components == nil {
-		a.Components = make([]MessageComponent, 0)
+	var row actionRowPayload
+	if err := json.Unmarshal(data, &row); err != nil {
+		return err
 	}
-	dataMap := make(map[string]json.RawMessage)
-	err := json.Unmarshal(data, &dataMap)
+	components, err := decodeMessageComponents(row.Components)
 	if err != nil {
 		return err
 	}
-
-	a.RowType = component_type.ActionRow
-	var components []json.RawMessage
-	err = json.Unmarshal(dataMap["components"], &components)
-	if err != nil {
-		return err
-	}
-	for _, component := range components {
-		var messageComponent MessageComponentWrapper
-		err = json.Unmarshal(component, &messageComponent)
-		if err != nil {
-			return err
-		}
-		a.Components = append(a.Components, messageComponent.component)
-	}
-
+	*a = ActionRow{RowType: component_type.ActionRow, Components: components}
 	return nil
 }
 

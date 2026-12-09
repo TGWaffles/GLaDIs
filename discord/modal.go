@@ -13,39 +13,27 @@ type ModalSubmitData struct {
 	Components []MessageComponent `json:"components"`
 }
 
+type modalSubmitPayload struct {
+	CustomId   *string           `json:"custom_id"`
+	Components []json.RawMessage `json:"components"`
+}
+
 func (m *ModalSubmitData) UnmarshalJSON(data []byte) error {
-	dataMap := make(map[string]interface{})
-	err := json.Unmarshal(data, &dataMap)
+	var payload modalSubmitPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return err
+	}
+	if payload.CustomId == nil {
+		return fmt.Errorf("custom_id is missing or not a string")
+	}
+	if payload.Components == nil {
+		return fmt.Errorf("components is missing or not an array")
+	}
+	components, err := decodeMessageComponents(payload.Components)
 	if err != nil {
 		return err
 	}
-
-	if customId, ok := dataMap["custom_id"].(string); ok {
-		m.CustomId = customId
-	} else {
-		return fmt.Errorf("custom_id is missing or not a string")
-	}
-
-	components, ok := dataMap["components"].([]interface{})
-	if !ok {
-		return fmt.Errorf("components is missing or not an array")
-	}
-
-	for _, rawComponent := range components {
-		componentData, err := json.Marshal(rawComponent)
-		if err != nil {
-			return fmt.Errorf("failed to re-marshal component: %v", err)
-		}
-
-		var messageComponent MessageComponentWrapper
-
-		err = json.Unmarshal(componentData, &messageComponent)
-		if err != nil {
-			return err
-		}
-		m.Components = append(m.Components, messageComponent.component)
-	}
-
+	*m = ModalSubmitData{CustomId: *payload.CustomId, Components: components}
 	return nil
 }
 
